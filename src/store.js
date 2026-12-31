@@ -37,10 +37,14 @@ export function openStore(path) {
     },
     createChallenge(challenge, now) {
       db.prepare('DELETE FROM auth_challenges WHERE expires_at <= ?').run(now);
-      if (db.prepare('SELECT count(*) AS count FROM auth_challenges').get().count >= 10000 ||
-          db.prepare('SELECT count(*) AS count FROM auth_challenges WHERE address = ?').get(challenge.address).count >= 5) {
+      if (db.prepare('SELECT count(*) AS count FROM auth_challenges').get().count >= 10000) {
         throw new ApiError(429, 'RATE_LIMITED', 'Too many outstanding challenges. Try again later.');
       }
+      // The endpoint is unauthenticated, so a full per-address cap must not block the real owner:
+      // keep the newest four and drop the rest, so the new challenge makes five.
+      db.prepare(`DELETE FROM auth_challenges WHERE address = ? AND rowid NOT IN (
+        SELECT rowid FROM auth_challenges WHERE address = ? ORDER BY rowid DESC LIMIT 4)`)
+        .run(challenge.address, challenge.address);
       db.prepare('INSERT INTO auth_challenges (id, address, message, expires_at) VALUES (?, ?, ?, ?)')
         .run(challenge.id, challenge.address, challenge.message, challenge.expiresAt);
     },
