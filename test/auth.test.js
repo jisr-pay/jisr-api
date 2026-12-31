@@ -61,10 +61,32 @@ test('challenge/session expiry, input validation and challenge limits', t => {
   const session = auth.verify(proof(auth.challenge({ address: alice.publicKey() })));
   time += 900_000;
   assert.throws(() => auth.authenticate(`Bearer ${session.token}`), { code: 'UNAUTHORIZED' });
-  for (let i = 0; i < 5; i++) auth.challenge({ address: alice.publicKey() });
-  assert.throws(() => auth.challenge({ address: alice.publicKey() }), { code: 'RATE_LIMITED' });
-  time += 300_000;
+});
+
+test('flooding challenges for an address cannot lock that address out', t => {
+  const store = openStore(':memory:'); t.after(() => store.close());
+  let time = Date.now();
+  const auth = createWalletAuth({ store, audience, now: () => time });
+  const issued = [];
+  for (let i = 0; i < 5; i++) { issued.push(auth.challenge({ address: alice.publicKey() })); time += 1000; }
+  // A sixth request must still succeed; the oldest outstanding challenge is replaced.
+  const sixth = auth.challenge({ address: alice.publicKey() });
+  assert.throws(() => auth.verify(proof(issued[0])), { code: 'INVALID_PROOF' });
+  assert.ok(auth.verify(proof(issued[1])).token);
+  assert.ok(auth.verify(proof(sixth)).token);
+  // Another address is unaffected, and the number kept per address stays at five.
+  for (let i = 0; i < 20; i++) auth.challenge({ address: bob.publicKey() });
   assert.ok(auth.challenge({ address: alice.publicKey() }).id);
+});
+
+test('the global challenge cap still returns 429', t => {
+  const store = openStore(':memory:'); t.after(() => store.close());
+  const time = Date.now();
+  for (let i = 0; i < 10_000; i++) {
+    store.createChallenge({ id: i.toString(16).padStart(64, '0'), address: `G${i}`, message: 'm', expiresAt: time + 300_000 }, time);
+  }
+  const auth = createWalletAuth({ store, audience, now: () => time });
+  assert.throws(() => auth.challenge({ address: alice.publicKey() }), { code: 'RATE_LIMITED' });
 });
 
 test('consumed challenge cannot replay across database connections or restart', () => {

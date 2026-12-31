@@ -26,7 +26,8 @@ keys are not persisted. Expired rows are pruned on authentication writes.
 
 Each socket peer is limited to 120 wallet requests per minute; forwarded IP
 headers are ignored. The limiter holds at most 10,000 peers. Outstanding
-challenges are capped at five per address and 10,000 globally. These are local
+challenges are capped at five per address (a new one replaces the oldest, so
+flooding an address cannot block its owner) and 10,000 globally. These are local
 service controls; a public reverse proxy should also enforce request limits.
 
 ## Authorization
